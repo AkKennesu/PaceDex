@@ -253,7 +253,8 @@ fun AuthScreen(
                                 Toast.makeText(context, "Could not start scanner: ${e.message}", Toast.LENGTH_SHORT).show()
                             }
                         },
-                        onSyncWatch = { viewModel.syncWithWatchNow() }
+                        onSyncWatch = { viewModel.syncWithWatchNow() },
+                        onForgetPairing = { viewModel.forgetPairedWatch() }
                     )
                 }
                 is AuthState.Unauthenticated -> {
@@ -1038,6 +1039,7 @@ private fun StitchAuthenticatedTrainerCard(
     onSignOut: () -> Unit,
     onScanWatchQr: () -> Unit,
     onSyncWatch: () -> Unit,
+    onForgetPairing: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -1195,10 +1197,12 @@ private fun StitchAuthenticatedTrainerCard(
                             .background(if (uiState.isWatchConnected) StitchPrimary else StitchStepsAmber)
                     )
                     Text(
-                        text = if (uiState.isWatchConnected) {
-                            "Linked: ${uiState.connectedWatchName ?: "Pokétch Watch"}"
-                        } else {
-                            "Standalone Mode (No Watch Paired)"
+                        text = when {
+                            uiState.isWatchConnected ->
+                                "Linked: ${uiState.connectedWatchName ?: "Pokétch Watch"}"
+                            uiState.lastPairedWatchName != null ->
+                                "Watch offline • Last paired: ${uiState.lastPairedWatchName}"
+                            else -> "Standalone Mode (No Watch Paired)"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
@@ -1207,10 +1211,13 @@ private fun StitchAuthenticatedTrainerCard(
                 }
 
                 Text(
-                    text = if (uiState.isWatchConnected) {
-                        "Your watch is actively paired with Wearable Data Layer sync."
-                    } else {
-                        "Open 'Sync & Diagnostics' on your watch to view its pairing QR code, then tap below to scan."
+                    text = when {
+                        uiState.isWatchConnected ->
+                            "Your watch is actively paired with Wearable Data Layer sync."
+                        uiState.lastPairedWatchName != null ->
+                            "Your saved pairing is kept. Bring the watch near this phone to reconnect, or scan its QR code again."
+                        else ->
+                            "Open 'Sync & Diagnostics' on your watch to view its pairing QR code, then tap below to scan."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = StitchTextSecondary
@@ -1244,6 +1251,19 @@ private fun StitchAuthenticatedTrainerCard(
                             Text("Sync Watch", color = StitchDarkSlate, fontWeight = FontWeight.Bold)
                         }
                     }
+                }
+
+                if (uiState.lastPairedWatchName != null) {
+                    Text(
+                        text = "Forget saved pairing",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = StitchTextMuted,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onForgetPairing() }
+                            .padding(vertical = 2.dp)
+                    )
                 }
             }
 

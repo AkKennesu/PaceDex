@@ -18,6 +18,10 @@ import com.poketch.core.domain.repository.CalorieRepository
 import com.poketch.core.domain.repository.SavedFoodRepository
 import com.poketch.core.domain.repository.UserRepository
 import com.poketch.core.sync.PoketchSyncManager
+import com.poketch.mobile.settings.MacroGoalCalculator
+import com.poketch.mobile.settings.MacroGoalGrams
+import com.poketch.mobile.settings.MacroGoals
+import com.poketch.mobile.settings.MobilePreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -84,6 +88,8 @@ data class NutritionUiState(
     val totalCaloriesToday: Int = 0,
     val budgetState: CalorieBudgetState = CalorieBudgetState.OnTrack(0, 1800, 1800, 0.0),
     val weeklyNutrition: List<DailyNutritionSummary> = emptyList(),
+    val macroGoals: MacroGoals = MacroGoals.DEFAULT,
+    val macroGoalGrams: MacroGoalGrams = MacroGoalGrams(0, 0, 0),
     val isLoading: Boolean = false,
 )
 
@@ -94,6 +100,7 @@ class NutritionViewModel @Inject constructor(
     private val savedFoodRepository: SavedFoodRepository,
     private val evaluateAchievementsUseCase: EvaluateAchievementsUseCase,
     private val syncManager: PoketchSyncManager,
+    private val mobilePreferences: MobilePreferences,
 ) : ViewModel() {
 
     private val todayIso: String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -109,6 +116,7 @@ class NutritionViewModel @Inject constructor(
                 ActivityLevel.SEDENTARY,
                 DeficitTier.STANDARD,
             ),
+            macroGoals = mobilePreferences.macroGoals,
         )
     )
 
@@ -140,6 +148,7 @@ class NutritionViewModel @Inject constructor(
             logs
         }
         val targetCeiling = profile?.targetCalorieCeiling ?: 1800
+        val macroGoalGrams = MacroGoalCalculator.gramsFor(targetCeiling, form.macroGoals)
         NutritionUiState(
             todayIso = todayIso,
             ageText = form.ageText,
@@ -176,6 +185,8 @@ class NutritionViewModel @Inject constructor(
             totalCaloriesToday = totalCalories,
             budgetState = budgetState,
             weeklyNutrition = weekly,
+            macroGoals = form.macroGoals,
+            macroGoalGrams = macroGoalGrams,
             isLoading = false,
         )
     }.stateIn(
@@ -368,6 +379,12 @@ class NutritionViewModel @Inject constructor(
     fun onDeficitTierChanged(newTier: DeficitTier) {
         hasUserModifiedProfileForm = true
         updateBiometrics { copy(deficitTier = newTier) }
+    }
+
+    fun updateMacroGoals(goals: MacroGoals) {
+        val normalized = goals.normalized()
+        mobilePreferences.macroGoals = normalized
+        _formState.value = _formState.value.copy(macroGoals = normalized)
     }
 
     fun toggleConfigCardExpanded() {
@@ -720,6 +737,25 @@ class NutritionViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Edits an existing today's log in place. The log id is preserved so undo
+     * and watch-side dedupe keep working; only the content and timestamp change.
+     */
+    fun updateLog(updated: CalorieLog) {
+        if (updated.caloriesKcal <= 0) return
+        val edited = updated.copy(
+            timestampMillis = System.currentTimeMillis(),
+            isSynced = false
+        )
+        viewModelScope.launch {
+            calorieRepository.upsertCalorieLog(edited)
+            evaluateAchievementsUseCase.evaluate(todayIso)
+            runCatching {
+                syncManager.coalesceAndSyncCalorie(edited)
+            }
+        }
+    }
+
     private fun computeSummary(
         ageStr: String,
         sex: BiologicalSex,
@@ -774,4 +810,5 @@ private data class NutritionFormState(
     val filterCategory: MealCategory? = null,
     val scannedFood: SavedFood? = null,
     val pendingBarcodeForManualAdd: String? = null,
+    val macroGoals: MacroGoals = MacroGoals.DEFAULT,
 )

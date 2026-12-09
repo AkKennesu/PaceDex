@@ -1,6 +1,5 @@
 package com.poketch.mobile.ui.auth
 
-import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.poketch.core.data.repository.FirestoreSyncRepository
@@ -13,6 +12,8 @@ import com.poketch.core.domain.repository.AuthRepository
 import com.poketch.core.domain.repository.CalorieRepository
 import com.poketch.core.domain.repository.UserRepository
 import com.poketch.core.sync.PoketchSyncManager
+import com.poketch.mobile.settings.MobilePreferences
+import com.poketch.mobile.ui.pairing.PairingPayloadParser
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,7 +23,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.net.URLDecoder
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
@@ -38,7 +38,8 @@ data class AuthUiState(
     val lastSyncTime: String? = null,
     val isWatchConnected: Boolean = false,
     val connectedWatchName: String? = null,
-    val isPairingWatch: Boolean = false
+    val isPairingWatch: Boolean = false,
+    val lastPairedWatchName: String? = null
 )
 
 @HiltViewModel
@@ -47,7 +48,8 @@ class AuthViewModel @Inject constructor(
     private val firestoreSyncRepository: FirestoreSyncRepository,
     private val userRepository: UserRepository,
     private val calorieRepository: CalorieRepository,
-    private val syncManager: PoketchSyncManager
+    private val syncManager: PoketchSyncManager,
+    private val mobilePreferences: MobilePreferences
 ) : ViewModel() {
 
     private val _dummyUser = MutableStateFlow<AuthUser?>(null)
@@ -63,7 +65,9 @@ class AuthViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AuthState.Loading)
 
-    private val _uiState = MutableStateFlow(AuthUiState())
+    private val _uiState = MutableStateFlow(
+        AuthUiState(lastPairedWatchName = mobilePreferences.pairedWatchName)
+    )
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
 
     init {
@@ -73,23 +77,42 @@ class AuthViewModel @Inject constructor(
     private fun monitorWatchConnection() {
         viewModelScope.launch {
             val initialNodes = syncManager.refreshConnectedNodes()
-            val initialWatch = initialNodes.firstOrNull()
-            _uiState.update {
-                it.copy(
-                    isWatchConnected = initialNodes.isNotEmpty(),
-                    connectedWatchName = initialWatch?.displayName?.ifBlank { "Pokétch Watch" }
-                )
-            }
+            applyConnectedNodes(initialNodes)
 
             syncManager.connectedNodesFlow.collect { nodes ->
-                val watch = nodes.firstOrNull()
-                _uiState.update {
-                    it.copy(
-                        isWatchConnected = nodes.isNotEmpty(),
-                        connectedWatchName = watch?.displayName?.ifBlank { "Pokétch Watch" }
-                    )
-                }
+                applyConnectedNodes(nodes)
             }
+        }
+    }
+
+    /**
+     * Updates connection state and remembers the most recent watch so the
+     * pairing survives process death and offline periods.
+     */
+    private fun applyConnectedNodes(nodes: List<com.poketch.core.sync.ConnectedNodeInfo>) {
+        val watch = nodes.firstOrNull()
+        if (watch != null) {
+            mobilePreferences.saveWatchPairing(
+                nodeId = watch.id,
+                watchName = watch.displayName.ifBlank { "Pokétch Watch" }
+            )
+        }
+        _uiState.update {
+            it.copy(
+                isWatchConnected = nodes.isNotEmpty(),
+                connectedWatchName = watch?.displayName?.ifBlank { "Pokétch Watch" },
+                lastPairedWatchName = mobilePreferences.pairedWatchName
+            )
+        }
+    }
+
+    fun forgetPairedWatch() {
+        mobilePreferences.clearWatchPairing()
+        _uiState.update {
+            it.copy(
+                lastPairedWatchName = null,
+                infoMessage = "Forgot the saved watch pairing. Scan a new QR code to reconnect."
+            )
         }
     }
 
@@ -288,36 +311,31 @@ class AuthViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isPairingWatch = true, errorMessage = null) }
             try {
-                // Parse URI poketch://pair?nodeId=XYZ&name=ABC or raw nodeId string
-                val uri = runCatching { Uri.parse(qrPayload) }.getOrNull()
-                val nodeId = uri?.getQueryParameter("nodeId")
-                    ?: if (qrPayload.contains("nodeId=")) {
-                        qrPayload.substringAfter("nodeId=").substringBefore("&")
-                    } else if (!qrPayload.contains("://")) {
-                        qrPayload.trim()
-                    } else null
-
-                val rawName = uri?.getQueryParameter("name")
-                val watchName = if (rawName != null) {
-                    runCatching { URLDecoder.decode(rawName, "UTF-8") }.getOrDefault(rawName)
-                } else "Pokétch Watch"
+                val parsed = PairingPayloadParser.parse(qrPayload)
 
                 // Send handshake and trigger full synchronization
-                syncManager.sendHandshake(nodeId)
+                syncManager.sendHandshake(parsed.nodeId)
                 syncManager.flushOfflineQueue()
                 val nodes = syncManager.refreshConnectedNodes()
                 val isConnected = nodes.isNotEmpty()
 
-                val resolvedName = nodes.firstOrNull()?.displayName?.ifBlank { watchName } ?: watchName
+                val resolvedNodeId = nodes.firstOrNull()?.id ?: parsed.nodeId
+                val resolvedName = nodes.firstOrNull()?.displayName?.ifBlank { parsed.watchName }
+                    ?: parsed.watchName
+
+                // Remember the pairing even if the watch is not currently reachable.
+                mobilePreferences.saveWatchPairing(nodeId = resolvedNodeId, watchName = resolvedName)
+
                 _uiState.update {
                     it.copy(
                         isPairingWatch = false,
                         isWatchConnected = isConnected,
                         connectedWatchName = resolvedName,
+                        lastPairedWatchName = resolvedName,
                         infoMessage = if (isConnected) {
                             "Paired with $resolvedName & synced successfully!"
                         } else {
-                            "Handshake signal sent to $resolvedName! Syncing in progress."
+                            "Handshake signal sent to $resolvedName! It will reconnect when nearby."
                         }
                     )
                 }
@@ -338,10 +356,19 @@ class AuthViewModel @Inject constructor(
             try {
                 syncManager.flushOfflineQueue()
                 val nodes = syncManager.refreshConnectedNodes()
+                nodes.firstOrNull()?.let { watch ->
+                    mobilePreferences.saveWatchPairing(
+                        nodeId = watch.id,
+                        watchName = watch.displayName.ifBlank { "Pokétch Watch" }
+                    )
+                }
                 _uiState.update {
                     it.copy(
                         isPairingWatch = false,
                         isWatchConnected = nodes.isNotEmpty(),
+                        connectedWatchName = nodes.firstOrNull()?.displayName?.ifBlank { "Pokétch Watch" }
+                            ?: it.connectedWatchName,
+                        lastPairedWatchName = mobilePreferences.pairedWatchName,
                         infoMessage = "Watch sync completed successfully!"
                     )
                 }

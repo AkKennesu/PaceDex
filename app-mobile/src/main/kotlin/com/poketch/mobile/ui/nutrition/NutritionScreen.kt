@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import android.widget.Toast
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -84,6 +85,7 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -113,6 +115,7 @@ import com.poketch.core.domain.model.CalorieLog
 import com.poketch.core.domain.model.DeficitTier
 import com.poketch.core.domain.model.DeviceSource
 import com.poketch.core.domain.model.MealCategory
+import com.poketch.mobile.settings.MacroGoals
 import com.poketch.core.domain.model.SavedFood
 import com.poketch.mobile.ui.theme.StitchAlertCoral
 import com.poketch.mobile.ui.theme.StitchAlertTint
@@ -154,6 +157,8 @@ fun NutritionScreen(
     var showAddMealDialog by rememberSaveable { mutableStateOf(false) }
     var scannedFoundFood by remember { mutableStateOf<SavedFood?>(null) }
     var pendingBarcodeForManualAdd by remember { mutableStateOf<String?>(null) }
+    var editingLog by remember { mutableStateOf<CalorieLog?>(null) }
+    var showMacroGoalsDialog by rememberSaveable { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -250,14 +255,44 @@ fun NutritionScreen(
                 val totalCarbs = state.todayLogs.sumOf { it.carbsG }
                 val totalFat = state.todayLogs.sumOf { it.fatG }
 
-                StitchMacroCardsRow(
-                    proteinGrams = if (totalProtein > 0) totalProtein else 112,
-                    proteinGoal = 140,
-                    carbsGrams = if (totalCarbs > 0) totalCarbs else 165,
-                    carbsGoal = 220,
-                    fatGrams = if (totalFat > 0) totalFat else 48,
-                    fatGoal = 70
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Macro Targets",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = StitchDarkSlate
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = StitchPrimaryTint,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { showMacroGoalsDialog = true }
+                        ) {
+                            Text(
+                                text = "${state.macroGoals.proteinPercent}/${state.macroGoals.carbsPercent}/${state.macroGoals.fatPercent} · Edit",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = StitchPrimary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    StitchMacroCardsRow(
+                        proteinGrams = totalProtein,
+                        proteinGoal = state.macroGoalGrams.proteinG,
+                        carbsGrams = totalCarbs,
+                        carbsGoal = state.macroGoalGrams.carbsG,
+                        fatGrams = totalFat,
+                        fatGoal = state.macroGoalGrams.fatG
+                    )
+                }
             }
 
             // 2.8. 1-Tap "Recent & Favorites" Horizontal Strip (Above Today's Log)
@@ -468,6 +503,7 @@ fun NutritionScreen(
                     ) {
                         StitchMealLogCard(
                             log = log,
+                            onEdit = { editingLog = log },
                             onDelete = {
                                 val deletedLog = log
                                 viewModel.deleteLog(log.logId)
@@ -581,6 +617,29 @@ fun NutritionScreen(
                 showAddMealDialog = false
                 pendingBarcodeForManualAdd = null
                 Toast.makeText(context, "Logged $name (+$kcal kcal)", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    editingLog?.let { log ->
+        StitchEditMealDialog(
+            log = log,
+            onDismiss = { editingLog = null },
+            onSave = { updated ->
+                viewModel.updateLog(updated)
+                editingLog = null
+                Toast.makeText(context, "Updated ${updated.foodDescription}", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    if (showMacroGoalsDialog) {
+        StitchMacroGoalsDialog(
+            current = state.macroGoals,
+            onDismiss = { showMacroGoalsDialog = false },
+            onSave = { goals ->
+                viewModel.updateMacroGoals(goals)
+                showMacroGoalsDialog = false
             }
         )
     }
@@ -735,6 +794,183 @@ private fun StitchTdeeHeroCard(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Editor for the protein/carb/fat percentage split. Percentages are always
+ * normalized so they sum to 100 before they are persisted.
+ */
+@Composable
+private fun StitchMacroGoalsDialog(
+    current: MacroGoals,
+    onDismiss: () -> Unit,
+    onSave: (MacroGoals) -> Unit
+) {
+    var protein by remember { mutableIntStateOf(current.proteinPercent) }
+    var carbs by remember { mutableIntStateOf(current.carbsPercent) }
+    var fat by remember { mutableIntStateOf(current.fatPercent) }
+
+    val draft = MacroGoals(protein, carbs, fat).normalized()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Macro Split",
+                fontWeight = FontWeight.Bold,
+                color = StitchDarkSlate
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Set how your daily calories are split between macros. Values are normalized to 100%.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StitchTextMuted
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MacroStepper(
+                        label = "Protein",
+                        value = protein,
+                        color = StitchPrimary,
+                        onChange = { protein = it }
+                    )
+                    MacroStepper(
+                        label = "Carbs",
+                        value = carbs,
+                        color = StitchStepsAmber,
+                        onChange = { carbs = it }
+                    )
+                    MacroStepper(
+                        label = "Fat",
+                        value = fat,
+                        color = StitchHydration,
+                        onChange = { fat = it }
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = StitchPrimaryTint,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Normalized: ${draft.proteinPercent}% / ${draft.carbsPercent}% / ${draft.fatPercent}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = StitchPrimary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Presets",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = StitchTextMuted
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MacroGoals.PRESETS.forEach { preset ->
+                            FilterChip(
+                                selected = draft == preset,
+                                onClick = {
+                                    protein = preset.proteinPercent
+                                    carbs = preset.carbsPercent
+                                    fat = preset.fatPercent
+                                },
+                                label = {
+                                    Text(
+                                        text = "${preset.proteinPercent}/${preset.carbsPercent}/${preset.fatPercent}",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = StitchPrimary,
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(draft) },
+                colors = ButtonDefaults.buttonColors(containerColor = StitchPrimary),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Text("Save Goals", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, StitchBorderSubtle)
+            ) {
+                Text("Cancel", color = StitchDarkSlate)
+            }
+        }
+    )
+}
+
+@Composable
+private fun MacroStepper(
+    label: String,
+    value: Int,
+    color: Color,
+    onChange: (Int) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = StitchDarkSlate
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            StepperButton(text = "−", onClick = { onChange((value - 5).coerceAtLeast(0)) })
+            Text(
+                text = "$value%",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = color,
+                modifier = Modifier.widthIn(min = 44.dp)
+            )
+            StepperButton(text = "+", onClick = { onChange((value + 5).coerceAtMost(100)) })
+        }
+    }
+}
+
+@Composable
+private fun StepperButton(text: String, onClick: () -> Unit) {
+    Surface(
+        shape = CircleShape,
+        color = StitchSurfaceCard,
+        border = BorderStroke(1.dp, StitchBorderSubtle),
+        modifier = Modifier
+            .size(30.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = StitchDarkSlate
+            )
         }
     }
 }
@@ -1008,6 +1244,7 @@ private fun SampleMealCard(
 @Composable
 private fun StitchMealLogCard(
     log: CalorieLog,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1109,6 +1346,20 @@ private fun StitchMealLogCard(
                     fontWeight = FontWeight.Bold,
                     color = StitchDarkSlate
                 )
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .bouncyPress(onClick = onEdit),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "Edit",
+                        tint = StitchTextMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .size(32.dp)
@@ -1577,6 +1828,151 @@ private fun MacroStat(
             color = StitchTextMuted
         )
     }
+}
+
+/**
+ * Edit an existing meal log. Preserves the log id so undo/sync dedupe stays intact.
+ */
+@Composable
+private fun StitchEditMealDialog(
+    log: CalorieLog,
+    onDismiss: () -> Unit,
+    onSave: (CalorieLog) -> Unit
+) {
+    var description by remember(log.logId) { mutableStateOf(log.foodDescription) }
+    var kcal by remember(log.logId) { mutableStateOf(log.caloriesKcal.toString()) }
+    var category by remember(log.logId) { mutableStateOf(log.mealCategory) }
+    var protein by remember(log.logId) { mutableStateOf(log.proteinG.toString()) }
+    var carbs by remember(log.logId) { mutableStateOf(log.carbsG.toString()) }
+    var fat by remember(log.logId) { mutableStateOf(log.fatG.toString()) }
+
+    val parsedKcal = kcal.toIntOrNull() ?: 0
+    val canSave = description.isNotBlank() && parsedKcal > 0
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Edit Meal",
+                fontWeight = FontWeight.Bold,
+                color = StitchDarkSlate
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Food Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = kcal,
+                    onValueChange = { kcal = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("Calories (kcal)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Meal Category",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = StitchTextMuted
+                    )
+                    listOf(
+                        listOf(MealCategory.BREAKFAST, MealCategory.LUNCH),
+                        listOf(MealCategory.DINNER, MealCategory.SNACK, MealCategory.WATCH_QUICK_ADD)
+                    ).forEach { rowCategories ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            rowCategories.forEach { cat ->
+                                FilterChip(
+                                    selected = category == cat,
+                                    onClick = { category = cat },
+                                    label = {
+                                        Text(
+                                            text = cat.name.lowercase().replaceFirstChar { it.uppercase() },
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = StitchPrimary,
+                                        selectedLabelColor = Color.White
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = protein,
+                        onValueChange = { protein = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Protein") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = carbs,
+                        onValueChange = { carbs = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Carbs") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = fat,
+                        onValueChange = { fat = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Fat") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        log.copy(
+                            mealCategory = category,
+                            foodDescription = description.trim(),
+                            caloriesKcal = parsedKcal,
+                            proteinG = protein.toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                            carbsG = carbs.toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                            fatG = fat.toIntOrNull()?.coerceAtLeast(0) ?: 0
+                        )
+                    )
+                },
+                enabled = canSave,
+                colors = ButtonDefaults.buttonColors(containerColor = StitchPrimary),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Text("Save Changes", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, StitchBorderSubtle)
+            ) {
+                Text("Cancel", color = StitchDarkSlate)
+            }
+        }
+    )
 }
 
 /**

@@ -298,9 +298,24 @@ class CommandCenterViewModel @Inject constructor(
 
     fun syncHealthConnect() {
         viewModelScope.launch {
-            healthConnectManager.syncPastDays(7)
+            val results = runCatching { healthConnectManager.syncPastDays(7) }.getOrElse { error ->
+                syncMessageFlow.value = "Health sync failed: ${error.localizedMessage}"
+                return@launch
+            }
+            val todayResult = results.lastOrNull()
+            syncMessageFlow.value = when {
+                results.none { it.isSuccess } ->
+                    todayResult?.message ?: "Health Connect is unavailable."
+                else -> todayResult?.message ?: "Health data synced from Health Connect."
+            }
         }
     }
+
+    fun healthConnectPermissions(): Set<String> = healthConnectManager.permissions
+
+    fun isHealthConnectAvailable(): Boolean = healthConnectManager.isHealthConnectAvailable()
+
+    suspend fun hasHealthPermissions(): Boolean = healthConnectManager.hasAllPermissions()
 
     fun quickAddCalorie(amountKcal: Int, label: String = "Quick Snack") {
         viewModelScope.launch {

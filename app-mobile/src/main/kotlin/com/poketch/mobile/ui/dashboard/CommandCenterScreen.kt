@@ -1,6 +1,7 @@
 package com.poketch.mobile.ui.dashboard
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -51,13 +52,16 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.DirectionsWalk
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.outlined.CatchingPokemon
 import androidx.compose.material.icons.outlined.Eco
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -86,6 +90,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.health.connect.client.PermissionController
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -159,6 +164,20 @@ fun CommandCenterScreen(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    val healthPermissionLauncher = rememberLauncherForActivityResult(
+        contract = PermissionController.createRequestPermissionResultContract()
+    ) { granted ->
+        if (granted.containsAll(viewModel.healthConnectPermissions())) {
+            viewModel.syncHealthConnect()
+        } else {
+            Toast.makeText(
+                context,
+                "Health Connect permissions are needed to import steps and sleep.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     var showQuickAddDialog by rememberSaveable { mutableStateOf(false) }
     var showBuddyPickerSheet by rememberSaveable { mutableStateOf(false) }
@@ -267,6 +286,29 @@ fun CommandCenterScreen(
                 onClick = { showQuickAddDialog = true }
             )
 
+            // 7.5. Quick Sync Actions: watch + Health Connect
+            StitchQuickActionsRow(
+                isWatchConnected = uiState.isWatchConnected,
+                isSyncing = uiState.isSyncingWatch,
+                onSyncWatch = { viewModel.syncWithWatchNow() },
+                onSyncHealth = {
+                    when {
+                        !viewModel.isHealthConnectAvailable() -> Toast.makeText(
+                            context,
+                            "Health Connect isn't available on this device.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        else -> coroutineScope.launch {
+                            if (viewModel.hasHealthPermissions()) {
+                                viewModel.syncHealthConnect()
+                            } else {
+                                healthPermissionLauncher.launch(viewModel.healthConnectPermissions())
+                            }
+                        }
+                    }
+                }
+            )
+
             // 8. Snorlax Recovery Bento Badge Card
             StitchSnorlaxRecoveryCard(
                 recovery = uiState.snorlaxRecovery
@@ -347,10 +389,11 @@ private fun StitchTopBar(
                     .background(StitchPrimary),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "◓",
-                    fontSize = 18.sp,
-                    color = Color.White
+                Icon(
+                    imageVector = Icons.Outlined.CatchingPokemon,
+                    contentDescription = "Pokétch",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
                 )
             }
             Column {
@@ -385,7 +428,12 @@ private fun StitchTopBar(
                 shadowElevation = 2.dp
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text(text = "👤", fontSize = 16.sp)
+                    Icon(
+                        imageVector = Icons.Default.Person,
+                        contentDescription = "Profile",
+                        tint = StitchTextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
@@ -574,14 +622,14 @@ private fun StitchCalorieBudgetCard(
             ) {
                 // Smooth Custom Circular Progress Ring
                 Box(
-                    modifier = Modifier.size(126.dp),
+                    modifier = Modifier.size(136.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     val trackColor = StitchBorderSubtle
                     val ringColor = statusBadgeColor
 
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val strokeWidth = 10.dp.toPx()
+                        val strokeWidth = 12.dp.toPx()
                         drawCircle(
                             color = trackColor,
                             style = Stroke(width = strokeWidth)
@@ -599,9 +647,9 @@ private fun StitchCalorieBudgetCard(
                         AnimatedStatNumber(
                             targetValue = if (remainingKcal >= 0) remainingKcal else -remainingKcal,
                             prefix = if (remainingKcal < 0) "+" else "",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.5).sp
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = (-0.8).sp
                             ),
                             color = StitchDarkSlate
                         )
@@ -1132,6 +1180,79 @@ private fun StitchPrimaryActionCTA(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = ctaContentColor
+            )
+        }
+    }
+}
+
+/**
+ * Compact pair of secondary actions: push/pull with the watch and import
+ * Health Connect data. Kept visually quieter than the primary meal CTA.
+ */
+@Composable
+private fun StitchQuickActionsRow(
+    isWatchConnected: Boolean,
+    isSyncing: Boolean,
+    onSyncWatch: () -> Unit,
+    onSyncHealth: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        QuickActionButton(
+            icon = Icons.Default.Sync,
+            label = if (isSyncing) "Syncing…" else "Sync Watch",
+            enabled = !isSyncing,
+            onClick = onSyncWatch,
+            modifier = Modifier.weight(1f)
+        )
+        QuickActionButton(
+            icon = Icons.Default.Favorite,
+            label = "Health Sync",
+            enabled = true,
+            onClick = onSyncHealth,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun QuickActionButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .height(46.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        color = StitchSurfaceCard,
+        border = BorderStroke(1.dp, StitchBorderSubtle),
+        shadowElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (enabled) StitchPrimary else StitchTextMuted,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (enabled) StitchDarkSlate else StitchTextMuted
             )
         }
     }

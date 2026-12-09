@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -72,6 +73,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.poketch.mobile.ui.theme.LocalStitchColors
 import com.poketch.mobile.ui.theme.LocalThemeIsOledDark
 import com.poketch.mobile.ui.theme.StitchAlertCoral
+import com.poketch.mobile.ui.theme.StitchAlertTint
 import com.poketch.mobile.ui.theme.StitchBorderSubtle
 import com.poketch.mobile.ui.theme.StitchCanvasBackground
 import com.poketch.mobile.ui.theme.StitchDarkSlate
@@ -85,6 +87,7 @@ import com.poketch.mobile.ui.theme.StitchSurfaceCard
 import com.poketch.mobile.ui.theme.StitchTextMuted
 import com.poketch.mobile.ui.theme.StitchTextPrimary
 import com.poketch.mobile.ui.theme.StitchTextSecondary
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -111,7 +114,11 @@ fun SyncDiagnosticsScreen(
     val isDark = LocalStitchColors.current.isOledDark
 
     LaunchedEffect(Unit) {
-        viewModel.refreshDiagnostics()
+        // Keep the queue counters fresh while the trainer is looking at the screen.
+        while (true) {
+            viewModel.refreshDiagnostics()
+            delay(15_000)
+        }
     }
 
     Box(
@@ -148,15 +155,21 @@ fun SyncDiagnosticsScreen(
                 hasNodes = state.diagnostics.connectedNodes.isNotEmpty(),
                 nodeName = state.diagnostics.connectedNodes.firstOrNull()?.displayName,
                 lastSyncTime = state.diagnostics.lastSyncTimestampMillis,
+                pendingCalories = state.diagnostics.pendingCaloriesCount,
+                pendingHabits = state.diagnostics.pendingHabitsCount,
+                totalPending = state.diagnostics.totalPendingCount,
                 onSyncClick = { viewModel.forceFullSyncNow() }
             )
 
             // Feedback Toast / Banner
             state.feedbackMessage?.let { msg ->
+                val isError = msg.contains("failed", ignoreCase = true)
+                val bannerColor = if (isError) StitchAlertTint else StitchPrimaryTint
+                val bannerAccent = if (isError) StitchAlertCoral else StitchPrimary
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = StitchPrimaryTint,
-                    border = BorderStroke(1.dp, StitchPrimary.copy(alpha = 0.3f)),
+                    color = bannerColor,
+                    border = BorderStroke(1.dp, bannerAccent.copy(alpha = 0.3f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -165,9 +178,9 @@ fun SyncDiagnosticsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "Success",
-                            tint = StitchPrimary,
+                            imageVector = if (isError) Icons.Default.Warning else Icons.Default.CheckCircle,
+                            contentDescription = if (isError) "Error" else "Success",
+                            tint = bannerAccent,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
@@ -373,6 +386,9 @@ private fun StitchWearOsStatusCard(
     hasNodes: Boolean,
     nodeName: String?,
     lastSyncTime: Long,
+    pendingCalories: Int,
+    pendingHabits: Int,
+    totalPending: Int,
     onSyncClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -404,9 +420,9 @@ private fun StitchWearOsStatusCard(
 
     val lastSyncFormatted = remember(lastSyncTime) {
         if (lastSyncTime > 0) {
-            SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(lastSyncTime))
+            SimpleDateFormat("MMM d, HH:mm:ss", Locale.US).format(Date(lastSyncTime))
         } else {
-            "Just now"
+            "Not synced yet"
         }
     }
 
@@ -464,10 +480,17 @@ private fun StitchWearOsStatusCard(
                     }
                 }
 
-                // Connected Pill
+                // Online / Offline Pill
+                val statusColor = if (hasNodes) StitchPrimary else StitchStepsAmber
+                val statusBg = if (hasNodes) StitchPrimaryTint else StitchStepsTint
+                val statusLabel = when {
+                    isSyncing -> "Syncing"
+                    hasNodes -> "Online"
+                    else -> "Offline"
+                }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = StitchPrimaryTint
+                    color = statusBg
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -478,13 +501,13 @@ private fun StitchWearOsStatusCard(
                             modifier = Modifier
                                 .size(6.dp)
                                 .clip(CircleShape)
-                                .background(StitchPrimary)
+                                .background(statusColor)
                         )
                         Text(
-                            text = if (hasNodes) "92%" else "Linked",
+                            text = statusLabel,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = StitchPrimary
+                            color = statusColor
                         )
                     }
                 }
@@ -548,18 +571,71 @@ private fun StitchWearOsStatusCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = nodeName ?: "Galaxy Watch6",
+                    text = nodeName ?: "No watch connected",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = StitchTextSecondary
                 )
                 Text(
-                    text = "Latency < 140ms",
+                    text = if (totalPending > 0) "$totalPending queued" else "Queue clear",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = StitchPrimary
+                    color = if (totalPending > 0) StitchStepsAmber else StitchPrimary
                 )
             }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Pending queue breakdown
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SyncQueueStat(
+                    label = "Calories",
+                    count = pendingCalories,
+                    modifier = Modifier.weight(1f)
+                )
+                SyncQueueStat(
+                    label = "Habits",
+                    count = pendingHabits,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Small stat tile showing how many payloads of a given kind are waiting to sync.
+ */
+@Composable
+private fun SyncQueueStat(
+    label: String,
+    count: Int,
+    modifier: Modifier = Modifier
+) {
+    val isClear = count == 0
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = if (isClear) StitchPrimaryTint else StitchStepsTint
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = StitchTextMuted
+            )
+            Text(
+                text = if (isClear) "Synced" else "$count pending",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (isClear) StitchPrimary else StitchStepsAmber
+            )
         }
     }
 }
