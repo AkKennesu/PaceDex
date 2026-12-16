@@ -9,7 +9,6 @@ import javax.inject.Singleton
  * Small, mobile-only preferences store for state that should survive process
  * death but does not belong in the synced domain model:
  *  - the last watch the trainer paired with
- *  - the trainer's preferred macro split
  */
 @Singleton
 class MobilePreferences @Inject constructor(
@@ -42,28 +41,10 @@ class MobilePreferences @Inject constructor(
             .apply()
     }
 
-    var macroGoals: MacroGoals
-        get() = MacroGoals(
-            proteinPercent = prefs.getInt(KEY_MACRO_PROTEIN, MacroGoals.DEFAULT.proteinPercent),
-            carbsPercent = prefs.getInt(KEY_MACRO_CARBS, MacroGoals.DEFAULT.carbsPercent),
-            fatPercent = prefs.getInt(KEY_MACRO_FAT, MacroGoals.DEFAULT.fatPercent)
-        )
-        set(value) {
-            val normalized = value.normalized()
-            prefs.edit()
-                .putInt(KEY_MACRO_PROTEIN, normalized.proteinPercent)
-                .putInt(KEY_MACRO_CARBS, normalized.carbsPercent)
-                .putInt(KEY_MACRO_FAT, normalized.fatPercent)
-                .apply()
-        }
-
     private companion object {
         const val PREFS_NAME = "poketch_mobile_prefs"
         const val KEY_PAIRED_NODE_ID = "paired_watch_node_id"
         const val KEY_PAIRED_WATCH_NAME = "paired_watch_name"
         const val KEY_PAIRED_AT = "paired_watch_at"
-        const val KEY_MACRO_PROTEIN = "macro_protein_percent"
-        const val KEY_MACRO_CARBS = "macro_carbs_percent"
-        const val KEY_MACRO_FAT = "macro_fat_percent"
     }
 }

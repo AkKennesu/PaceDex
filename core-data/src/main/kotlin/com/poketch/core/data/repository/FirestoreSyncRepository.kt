@@ -36,6 +36,9 @@ class FirestoreSyncRepository @Inject constructor(
                 "targetCalorieCeiling" to profile.targetCalorieCeiling,
                 "dailyWaterGoalMl" to profile.dailyWaterGoalMl,
                 "activeBuddyPokemonId" to profile.activeBuddyPokemonId,
+                "proteinGoalPercent" to profile.proteinGoalPercent,
+                "carbsGoalPercent" to profile.carbsGoalPercent,
+                "fatGoalPercent" to profile.fatGoalPercent,
                 "updatedAtEpochMillis" to profile.updatedAtEpochMillis,
                 "updatedAt" to com.google.firebase.Timestamp.now()
             )
@@ -64,7 +67,10 @@ class FirestoreSyncRepository @Inject constructor(
                 targetCalorieCeiling = (snapshot.getLong("targetCalorieCeiling") ?: 1700).toInt(),
                 dailyWaterGoalMl = (snapshot.getLong("dailyWaterGoalMl") ?: 2500).toInt(),
                 activeBuddyPokemonId = (snapshot.getLong("activeBuddyPokemonId") ?: 1).toInt(),
-                updatedAtEpochMillis = snapshot.getLong("updatedAtEpochMillis") ?: System.currentTimeMillis()
+                updatedAtEpochMillis = snapshot.getLong("updatedAtEpochMillis") ?: System.currentTimeMillis(),
+                proteinGoalPercent = (snapshot.getLong("proteinGoalPercent") ?: 30).toInt(),
+                carbsGoalPercent = (snapshot.getLong("carbsGoalPercent") ?: 40).toInt(),
+                fatGoalPercent = (snapshot.getLong("fatGoalPercent") ?: 30).toInt()
             )
         }
     }

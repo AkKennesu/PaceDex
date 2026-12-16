@@ -178,8 +178,10 @@ class EndToEndSyncScenariosTest {
 
     @After
     fun tearDown() {
-        watchDatabase.close()
-        phoneDatabase.close()
+        if (::watchSyncManager.isInitialized) watchSyncManager.shutdown()
+        if (::phoneSyncManager.isInitialized) phoneSyncManager.shutdown()
+        if (::watchDatabase.isInitialized) watchDatabase.close()
+        if (::phoneDatabase.isInitialized) phoneDatabase.close()
     }
 
     @Test
@@ -463,5 +465,63 @@ class EndToEndSyncScenariosTest {
         assertThat(snorlax?.currentProgress).isAtLeast(1)
 
         collectJob.cancel()
+    }
+
+    @Test
+    fun updateMacroGoals_normalizesToHundredPercentAndPersists() = runTest {
+        val base = UserProfile(
+            id = 1,
+            ageYears = 26,
+            sex = BiologicalSex.MALE,
+            heightCm = 175.0,
+            weightKg = 75.0,
+            activityLevel = ActivityLevel.MODERATELY_ACTIVE,
+            deficitTier = DeficitTier.STANDARD,
+            bmrKcal = 1700,
+            tdeeKcal = 2400,
+            targetCalorieCeiling = 1800,
+            dailyWaterGoalMl = 2500,
+            activeBuddyPokemonId = 1,
+            updatedAtEpochMillis = System.currentTimeMillis()
+        )
+        phoneUserRepository.upsertUserProfile(base)
+
+        phoneUserRepository.updateMacroGoals(50, 30, 30)
+
+        val updated = phoneUserRepository.getUserProfile()
+        // 50/30/30 sums to 110 and is normalized to 45/27/28.
+        assertThat(updated?.proteinGoalPercent).isEqualTo(45)
+        assertThat(updated?.carbsGoalPercent).isEqualTo(27)
+        assertThat(updated?.fatGoalPercent).isEqualTo(28)
+    }
+
+    @Test
+    fun macroGoalsSyncFromPhoneToWatch() = runTest {
+        val profile = UserProfile(
+            id = 1,
+            ageYears = 26,
+            sex = BiologicalSex.MALE,
+            heightCm = 175.0,
+            weightKg = 75.0,
+            activityLevel = ActivityLevel.MODERATELY_ACTIVE,
+            deficitTier = DeficitTier.STANDARD,
+            bmrKcal = 1700,
+            tdeeKcal = 2400,
+            targetCalorieCeiling = 1800,
+            dailyWaterGoalMl = 2500,
+            activeBuddyPokemonId = 1,
+            updatedAtEpochMillis = System.currentTimeMillis(),
+            proteinGoalPercent = 40,
+            carbsGoalPercent = 35,
+            fatGoalPercent = 25
+        )
+        phoneUserRepository.upsertUserProfile(profile)
+
+        phoneSyncManager.syncUserProfile()
+
+        val watchProfile = watchUserRepository.getUserProfile()
+        assertThat(watchProfile?.proteinGoalPercent).isEqualTo(40)
+        assertThat(watchProfile?.carbsGoalPercent).isEqualTo(35)
+        assertThat(watchProfile?.fatGoalPercent).isEqualTo(25)
     }
 }

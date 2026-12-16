@@ -54,6 +54,9 @@ class OfflineFirstUserRepository @Inject constructor(
             else -> DeficitTier.CUSTOM
         }
 
+        // Preserve the trainer's macro split across biometric edits.
+        val existing = userDao.getUserProfileOnce()
+
         val updatedProfile = UserProfile(
             id = 1,
             ageYears = ageYears,
@@ -68,7 +71,10 @@ class OfflineFirstUserRepository @Inject constructor(
             targetCalorieCeiling = summary.targetCalorieCeiling,
             dailyWaterGoalMl = dailyWaterGoalMl,
             activeBuddyPokemonId = activeBuddyPokemonId,
-            updatedAtEpochMillis = System.currentTimeMillis()
+            updatedAtEpochMillis = System.currentTimeMillis(),
+            proteinGoalPercent = existing?.proteinGoalPercent ?: 30,
+            carbsGoalPercent = existing?.carbsGoalPercent ?: 40,
+            fatGoalPercent = existing?.fatGoalPercent ?: 30
         )
 
         userDao.upsertUserProfile(updatedProfile.toEntity())
@@ -121,6 +127,55 @@ class OfflineFirstUserRepository @Inject constructor(
                 dailyWaterGoalMl = 2500,
                 activeBuddyPokemonId = pokemonId,
                 updatedAtEpochMillis = System.currentTimeMillis()
+            )
+            userDao.upsertUserProfile(defaultProfile.toEntity())
+        }
+    }
+
+    override suspend fun updateMacroGoals(
+        proteinGoalPercent: Int,
+        carbsGoalPercent: Int,
+        fatGoalPercent: Int
+    ) {
+        val p = proteinGoalPercent.coerceIn(0, 100)
+        val c = carbsGoalPercent.coerceIn(0, 100)
+        val f = fatGoalPercent.coerceIn(0, 100)
+        val total = p + c + f
+        val normalizedProtein: Int
+        val normalizedCarbs: Int
+        val normalizedFat: Int
+        if (total <= 0) {
+            normalizedProtein = 30
+            normalizedCarbs = 40
+            normalizedFat = 30
+        } else {
+            normalizedProtein = (p * 100) / total
+            normalizedCarbs = (c * 100) / total
+            normalizedFat = 100 - normalizedProtein - normalizedCarbs
+        }
+
+        val now = System.currentTimeMillis()
+        val existing = userDao.getUserProfileOnce()
+        if (existing != null) {
+            userDao.updateMacroGoals(normalizedProtein, normalizedCarbs, normalizedFat, now)
+        } else {
+            val defaultProfile = UserProfile(
+                id = 1,
+                ageYears = 25,
+                sex = BiologicalSex.MALE,
+                heightCm = 175.0,
+                weightKg = 70.0,
+                activityLevel = ActivityLevel.MODERATELY_ACTIVE,
+                deficitTier = DeficitTier.STANDARD,
+                bmrKcal = 1650,
+                tdeeKcal = 2300,
+                targetCalorieCeiling = 1800,
+                dailyWaterGoalMl = 2500,
+                activeBuddyPokemonId = 1,
+                updatedAtEpochMillis = now,
+                proteinGoalPercent = normalizedProtein,
+                carbsGoalPercent = normalizedCarbs,
+                fatGoalPercent = normalizedFat
             )
             userDao.upsertUserProfile(defaultProfile.toEntity())
         }

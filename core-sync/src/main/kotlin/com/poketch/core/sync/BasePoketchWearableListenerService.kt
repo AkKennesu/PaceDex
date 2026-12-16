@@ -218,6 +218,9 @@ open class BasePoketchWearableListenerService : WearableListenerService() {
             val ceiling = dataMap.getInt("targetCalorieCeiling", 1700)
             val waterGoal = dataMap.getInt("dailyWaterGoalMl", 2500)
             val activeBuddy = dataMap.getInt("activeBuddyPokemonId", 1)
+            val proteinGoal = dataMap.getInt("proteinGoalPercent", localProfile?.proteinGoalPercent ?: 30)
+            val carbsGoal = dataMap.getInt("carbsGoalPercent", localProfile?.carbsGoalPercent ?: 40)
+            val fatGoal = dataMap.getInt("fatGoalPercent", localProfile?.fatGoalPercent ?: 30)
 
             val updatedProfile = UserProfile(
                 id = 1,
@@ -233,7 +236,10 @@ open class BasePoketchWearableListenerService : WearableListenerService() {
                 targetCalorieCeiling = ceiling,
                 dailyWaterGoalMl = if (waterGoal > 0) waterGoal else 2500,
                 activeBuddyPokemonId = activeBuddy.coerceIn(1, 151),
-                updatedAtEpochMillis = remoteUpdatedAt
+                updatedAtEpochMillis = remoteUpdatedAt,
+                proteinGoalPercent = proteinGoal.coerceIn(0, 100),
+                carbsGoalPercent = carbsGoal.coerceIn(0, 100),
+                fatGoalPercent = fatGoal.coerceIn(0, 100)
             )
             userRepository.upsertUserProfile(updatedProfile)
 

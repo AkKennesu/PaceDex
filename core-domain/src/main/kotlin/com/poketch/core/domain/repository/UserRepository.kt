@@ -56,4 +56,41 @@ interface UserRepository {
     }
     suspend fun upsertUserProfile(profile: UserProfile)
     suspend fun updateActiveBuddy(pokemonId: Int)
+
+    /**
+     * Persists a normalized macro split (percent of daily calories). The default
+     * implementation reuses [getUserProfile]/[upsertUserProfile] so lightweight
+     * test fakes only need to implement the core CRUD methods.
+     */
+    suspend fun updateMacroGoals(
+        proteinGoalPercent: Int,
+        carbsGoalPercent: Int,
+        fatGoalPercent: Int
+    ) {
+        val existing = getUserProfile() ?: return
+        val p = proteinGoalPercent.coerceIn(0, 100)
+        val c = carbsGoalPercent.coerceIn(0, 100)
+        val f = fatGoalPercent.coerceIn(0, 100)
+        val total = p + c + f
+        val normalizedProtein: Int
+        val normalizedCarbs: Int
+        val normalizedFat: Int
+        if (total <= 0) {
+            normalizedProtein = 30
+            normalizedCarbs = 40
+            normalizedFat = 30
+        } else {
+            normalizedProtein = (p * 100) / total
+            normalizedCarbs = (c * 100) / total
+            normalizedFat = 100 - normalizedProtein - normalizedCarbs
+        }
+        upsertUserProfile(
+            existing.copy(
+                proteinGoalPercent = normalizedProtein,
+                carbsGoalPercent = normalizedCarbs,
+                fatGoalPercent = normalizedFat,
+                updatedAtEpochMillis = System.currentTimeMillis()
+            )
+        )
+    }
 }

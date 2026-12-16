@@ -1,6 +1,7 @@
 package com.poketch.core.data.local
 
 import androidx.room.Room
+import androidx.room.util.TableInfo
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.poketch.core.data.local.dao.CalorieDao
@@ -283,6 +284,98 @@ class PoketchDatabaseCrudTest {
         assertThat(cursor.columnCount).isEqualTo(7)
         cursor.close()
         writableDb.close()
+    }
+
+    @Test
+    fun migration_4_5_addsMacroGoalColumnsMatchingRoomSchemaAndPreservingData() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val dbName = "test_migration_4_5.db"
+        context.deleteDatabase(dbName)
+
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(4) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        // Exact `user_profile` schema that shipped at database version 4.
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS `user_profile` (
+                                `id` INTEGER NOT NULL,
+                                `ageYears` INTEGER NOT NULL,
+                                `sex` TEXT NOT NULL,
+                                `heightCm` REAL NOT NULL,
+                                `weightKg` REAL NOT NULL,
+                                `activityLevel` TEXT NOT NULL,
+                                `deficitTier` TEXT NOT NULL,
+                                `bmrKcal` INTEGER NOT NULL,
+                                `tdeeKcal` INTEGER NOT NULL,
+                                `dailyDeficitGoalKcal` INTEGER NOT NULL,
+                                `targetCalorieCeiling` INTEGER NOT NULL,
+                                `dailyWaterGoalMl` INTEGER NOT NULL,
+                                `activeBuddyPokemonId` INTEGER NOT NULL,
+                                `updatedAtEpochMillis` INTEGER NOT NULL,
+                                PRIMARY KEY(`id`)
+                            )
+                            """.trimIndent()
+                        )
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+                })
+                .build()
+        )
+
+        val migratedDb = helper.writableDatabase
+        try {
+            migratedDb.execSQL(
+                """
+                INSERT INTO user_profile (
+                    id, ageYears, sex, heightCm, weightKg, activityLevel, deficitTier,
+                    bmrKcal, tdeeKcal, dailyDeficitGoalKcal, targetCalorieCeiling,
+                    dailyWaterGoalMl, activeBuddyPokemonId, updatedAtEpochMillis
+                ) VALUES (
+                    1, 26, 'MALE', 175.0, 75.0, 'MODERATELY_ACTIVE', 'STANDARD',
+                    1700, 2400, 500, 1800, 2500, 25, 123456789
+                )
+                """.trimIndent()
+            )
+
+            PoketchDatabase.MIGRATION_4_5.migrate(migratedDb)
+
+            // The migrated table must be indistinguishable from the schema Room
+            // expects for version 5 (column types, nullability, defaults, PK).
+            // This is exactly what Room's runtime schema validation compares.
+            val roomV5Db = Room.inMemoryDatabaseBuilder(context, PoketchDatabase::class.java)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val expectedTable = TableInfo.read(roomV5Db.openHelper.writableDatabase, "user_profile")
+                val migratedTable = TableInfo.read(migratedDb, "user_profile")
+                assertThat(migratedTable).isEqualTo(expectedTable)
+            } finally {
+                roomV5Db.close()
+            }
+
+            // Existing data survives the migration and the new columns pick up
+            // the 30/40/30 default split.
+            migratedDb.query(
+                "SELECT ageYears, dailyWaterGoalMl, activeBuddyPokemonId, " +
+                    "proteinGoalPercent, carbsGoalPercent, fatGoalPercent " +
+                    "FROM user_profile WHERE id = 1"
+            ).use { cursor ->
+                assertThat(cursor.moveToFirst()).isTrue()
+                assertThat(cursor.getInt(0)).isEqualTo(26)
+                assertThat(cursor.getInt(1)).isEqualTo(2500)
+                assertThat(cursor.getInt(2)).isEqualTo(25)
+                assertThat(cursor.getInt(3)).isEqualTo(30)
+                assertThat(cursor.getInt(4)).isEqualTo(40)
+                assertThat(cursor.getInt(5)).isEqualTo(30)
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(dbName)
+        }
     }
 
     @Test

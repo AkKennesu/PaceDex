@@ -20,4 +20,15 @@ interface UserDao {
 
     @Query("UPDATE user_profile SET activeBuddyPokemonId = :pokemonId, updatedAtEpochMillis = :timestamp WHERE id = 1")
     suspend fun updateActiveBuddy(pokemonId: Int, timestamp: Long)
+
+    @Query(
+        "UPDATE user_profile SET proteinGoalPercent = :protein, carbsGoalPercent = :carbs, " +
+            "fatGoalPercent = :fat, updatedAtEpochMillis = :timestamp WHERE id = 1"
+    )
+    suspend fun updateMacroGoals(
+        protein: Int,
+        carbs: Int,
+        fat: Int,
+        timestamp: Long
+    )
 }

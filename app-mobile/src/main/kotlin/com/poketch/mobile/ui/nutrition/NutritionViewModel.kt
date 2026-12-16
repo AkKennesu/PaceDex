@@ -21,7 +21,6 @@ import com.poketch.core.sync.PoketchSyncManager
 import com.poketch.mobile.settings.MacroGoalCalculator
 import com.poketch.mobile.settings.MacroGoalGrams
 import com.poketch.mobile.settings.MacroGoals
-import com.poketch.mobile.settings.MobilePreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -100,7 +99,6 @@ class NutritionViewModel @Inject constructor(
     private val savedFoodRepository: SavedFoodRepository,
     private val evaluateAchievementsUseCase: EvaluateAchievementsUseCase,
     private val syncManager: PoketchSyncManager,
-    private val mobilePreferences: MobilePreferences,
 ) : ViewModel() {
 
     private val todayIso: String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -116,7 +114,6 @@ class NutritionViewModel @Inject constructor(
                 ActivityLevel.SEDENTARY,
                 DeficitTier.STANDARD,
             ),
-            macroGoals = mobilePreferences.macroGoals,
         )
     )
 
@@ -148,7 +145,12 @@ class NutritionViewModel @Inject constructor(
             logs
         }
         val targetCeiling = profile?.targetCalorieCeiling ?: 1800
-        val macroGoalGrams = MacroGoalCalculator.gramsFor(targetCeiling, form.macroGoals)
+        val macroGoals = MacroGoals(
+            proteinPercent = profile?.proteinGoalPercent ?: 30,
+            carbsPercent = profile?.carbsGoalPercent ?: 40,
+            fatPercent = profile?.fatGoalPercent ?: 30
+        ).normalized()
+        val macroGoalGrams = MacroGoalCalculator.gramsFor(targetCeiling, macroGoals)
         NutritionUiState(
             todayIso = todayIso,
             ageText = form.ageText,
@@ -185,7 +187,7 @@ class NutritionViewModel @Inject constructor(
             totalCaloriesToday = totalCalories,
             budgetState = budgetState,
             weeklyNutrition = weekly,
-            macroGoals = form.macroGoals,
+            macroGoals = macroGoals,
             macroGoalGrams = macroGoalGrams,
             isLoading = false,
         )
@@ -383,8 +385,15 @@ class NutritionViewModel @Inject constructor(
 
     fun updateMacroGoals(goals: MacroGoals) {
         val normalized = goals.normalized()
-        mobilePreferences.macroGoals = normalized
-        _formState.value = _formState.value.copy(macroGoals = normalized)
+        viewModelScope.launch {
+            userRepository.updateMacroGoals(
+                proteinGoalPercent = normalized.proteinPercent,
+                carbsGoalPercent = normalized.carbsPercent,
+                fatGoalPercent = normalized.fatPercent
+            )
+            // Push the updated split to the watch (best effort when offline).
+            runCatching { syncManager.syncUserProfile() }
+        }
     }
 
     fun toggleConfigCardExpanded() {
@@ -810,5 +819,4 @@ private data class NutritionFormState(
     val filterCategory: MealCategory? = null,
     val scannedFood: SavedFood? = null,
     val pendingBarcodeForManualAdd: String? = null,
-    val macroGoals: MacroGoals = MacroGoals.DEFAULT,
 )

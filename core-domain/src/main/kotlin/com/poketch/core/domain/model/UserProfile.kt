@@ -14,7 +14,11 @@ data class UserProfile(
     val targetCalorieCeiling: Int,
     val dailyWaterGoalMl: Int = 2500,
     val activeBuddyPokemonId: Int = 1,
-    val updatedAtEpochMillis: Long
+    val updatedAtEpochMillis: Long,
+    /** Macro split as percentages of the daily calorie ceiling (sum normalized to 100). */
+    val proteinGoalPercent: Int = 30,
+    val carbsGoalPercent: Int = 40,
+    val fatGoalPercent: Int = 30
 ) {
     init {
         require(ageYears in 13..120) { "ageYears must be between 13 and 120, got: $ageYears" }
@@ -23,5 +27,8 @@ data class UserProfile(
         require(dailyDeficitGoalKcal >= 0) { "dailyDeficitGoalKcal must be non-negative, got: $dailyDeficitGoalKcal" }
         require(dailyWaterGoalMl > 0) { "dailyWaterGoalMl must be positive, got: $dailyWaterGoalMl" }
         require(activeBuddyPokemonId in 1..151) { "activeBuddyPokemonId must be between 1 and 151, got: $activeBuddyPokemonId" }
+        require(proteinGoalPercent in 0..100) { "proteinGoalPercent must be between 0 and 100, got: $proteinGoalPercent" }
+        require(carbsGoalPercent in 0..100) { "carbsGoalPercent must be between 0 and 100, got: $carbsGoalPercent" }
+        require(fatGoalPercent in 0..100) { "fatGoalPercent must be between 0 and 100, got: $fatGoalPercent" }
     }
 }

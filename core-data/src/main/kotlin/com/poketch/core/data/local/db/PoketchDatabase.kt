@@ -35,7 +35,7 @@ import kotlinx.coroutines.launch
         SavedFoodEntity::class,
         RecoveryQuestEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class PoketchDatabase : RoomDatabase() {
@@ -201,6 +201,25 @@ abstract class PoketchDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Migration from Database version 4 to version 5.
+         * Adds the trainer's macro split (protein/carbs/fat percentages) to the user profile,
+         * preserving all existing profiles, logs, habits, pokedex progress, and saved foods.
+         */
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `user_profile` ADD COLUMN `proteinGoalPercent` INTEGER NOT NULL DEFAULT 30"
+                )
+                db.execSQL(
+                    "ALTER TABLE `user_profile` ADD COLUMN `carbsGoalPercent` INTEGER NOT NULL DEFAULT 40"
+                )
+                db.execSQL(
+                    "ALTER TABLE `user_profile` ADD COLUMN `fatGoalPercent` INTEGER NOT NULL DEFAULT 30"
+                )
+            }
+        }
+
         @Volatile
         private var instance: PoketchDatabase? = null
 
@@ -223,7 +242,7 @@ abstract class PoketchDatabase : RoomDatabase() {
                 PoketchDatabase::class.java,
                 DATABASE_NAME
             )
-            .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .fallbackToDestructiveMigration()
             .addCallback(object : Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {

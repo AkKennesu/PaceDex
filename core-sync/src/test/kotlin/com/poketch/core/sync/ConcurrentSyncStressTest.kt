@@ -198,8 +198,10 @@ class ConcurrentSyncStressTest {
 
     @After
     fun tearDown() {
-        watchDatabase.close()
-        phoneDatabase.close()
+        if (::watchSyncManager.isInitialized) watchSyncManager.shutdown()
+        if (::phoneSyncManager.isInitialized) phoneSyncManager.shutdown()
+        if (::watchDatabase.isInitialized) watchDatabase.close()
+        if (::phoneDatabase.isInitialized) phoneDatabase.close()
     }
 
     @Test

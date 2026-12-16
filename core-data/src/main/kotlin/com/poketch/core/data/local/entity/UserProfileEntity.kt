@@ -1,5 +1,6 @@
 package com.poketch.core.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.poketch.core.domain.model.ActivityLevel
@@ -22,7 +23,10 @@ data class UserProfileEntity(
     val targetCalorieCeiling: Int,
     val dailyWaterGoalMl: Int = 2500,
     val activeBuddyPokemonId: Int = 1,
-    val updatedAtEpochMillis: Long
+    val updatedAtEpochMillis: Long,
+    @ColumnInfo(defaultValue = "30") val proteinGoalPercent: Int = 30,
+    @ColumnInfo(defaultValue = "40") val carbsGoalPercent: Int = 40,
+    @ColumnInfo(defaultValue = "30") val fatGoalPercent: Int = 30
 )
 
 fun UserProfileEntity.toDomain(): UserProfile {
@@ -40,7 +44,10 @@ fun UserProfileEntity.toDomain(): UserProfile {
         targetCalorieCeiling = targetCalorieCeiling,
         dailyWaterGoalMl = dailyWaterGoalMl,
         activeBuddyPokemonId = activeBuddyPokemonId,
-        updatedAtEpochMillis = updatedAtEpochMillis
+        updatedAtEpochMillis = updatedAtEpochMillis,
+        proteinGoalPercent = proteinGoalPercent,
+        carbsGoalPercent = carbsGoalPercent,
+        fatGoalPercent = fatGoalPercent
     )
 }
 
@@ -59,6 +66,9 @@ fun UserProfile.toEntity(): UserProfileEntity {
         targetCalorieCeiling = targetCalorieCeiling,
         dailyWaterGoalMl = dailyWaterGoalMl,
         activeBuddyPokemonId = activeBuddyPokemonId,
-        updatedAtEpochMillis = updatedAtEpochMillis
+        updatedAtEpochMillis = updatedAtEpochMillis,
+        proteinGoalPercent = proteinGoalPercent,
+        carbsGoalPercent = carbsGoalPercent,
+        fatGoalPercent = fatGoalPercent
     )
 }

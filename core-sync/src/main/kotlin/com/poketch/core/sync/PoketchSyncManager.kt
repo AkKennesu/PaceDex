@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -86,6 +87,14 @@ class PoketchSyncManager @Inject constructor(
     }
 
     suspend fun getLocalNode(): ConnectedNodeInfo? = transport.getLocalNode()
+
+    /**
+     * Cancels all background sync work owned by this manager. Useful when the
+     * owning screen/process goes away or when tests finish with a database.
+     */
+    fun shutdown() {
+        syncScope.cancel()
+    }
 
     suspend fun sendHandshake(nodeId: String? = null): Boolean {
         val payload = "handshake_init".toByteArray(Charsets.UTF_8)
@@ -267,6 +276,9 @@ class PoketchSyncManager @Inject constructor(
             putInt("targetCalorieCeiling", profile.targetCalorieCeiling)
             putInt("dailyWaterGoalMl", profile.dailyWaterGoalMl)
             putInt("activeBuddyPokemonId", profile.activeBuddyPokemonId)
+            putInt("proteinGoalPercent", profile.proteinGoalPercent)
+            putInt("carbsGoalPercent", profile.carbsGoalPercent)
+            putInt("fatGoalPercent", profile.fatGoalPercent)
             putLong("updatedAtEpochMillis", profile.updatedAtEpochMillis)
             putLong("syncTimestamp", System.currentTimeMillis())
         }
