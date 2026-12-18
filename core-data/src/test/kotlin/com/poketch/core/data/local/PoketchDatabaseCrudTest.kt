@@ -192,6 +192,33 @@ class PoketchDatabaseCrudTest {
     }
 
     @Test
+    fun migration_1_2_createsOfflineWeatherCacheTablePreservingSchema() {
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(ApplicationProvider.getApplicationContext())
+                .name("test_migration_1_2.db")
+                .callback(object : SupportSQLiteOpenHelper.Callback(1) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {}
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+                })
+                .build()
+        )
+        val writableDb = helper.writableDatabase
+        PoketchDatabase.MIGRATION_1_2.migrate(writableDb)
+
+        val cursor = writableDb.query("SELECT * FROM offline_weather_cache")
+        assertThat(cursor).isNotNull()
+        assertThat(cursor.columnCount).isEqualTo(4)
+        assertThat(cursor.columnNames.toList()).containsExactly(
+            "hourIso",
+            "tempCelsius",
+            "wmoCode",
+            "fetchedAtMillis"
+        ).inOrder()
+        cursor.close()
+        writableDb.close()
+    }
+
+    @Test
     fun migration_2_3_createsSavedFoodsTablePreservingSchema() {
         val helper = FrameworkSQLiteOpenHelperFactory().create(
             SupportSQLiteOpenHelper.Configuration.builder(ApplicationProvider.getApplicationContext())

@@ -1,7 +1,9 @@
 package com.poketch.wear
 
 import android.app.Application
+import android.content.pm.ApplicationInfo
 import android.os.Build
+import android.util.Log
 import androidx.work.Configuration
 import coil.ImageLoader
 import coil.ImageLoaderFactory
@@ -17,11 +19,12 @@ import com.poketch.wear.tile.PoketchWatchFaceUpdater
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -57,7 +60,13 @@ class PoketchWearApp : Application(), Configuration.Provider, ImageLoaderFactory
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
-            .setMinimumLoggingLevel(android.util.Log.DEBUG)
+            .setMinimumLoggingLevel(
+                if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                    Log.DEBUG
+                } else {
+                    Log.WARN
+                }
+            )
             .build()
 
     @Inject
@@ -84,23 +93,24 @@ class PoketchWearApp : Application(), Configuration.Provider, ImageLoaderFactory
         }
     }
 
+    @OptIn(FlowPreview::class)
     private fun observeDataChangesForWatchFaceUpdates() {
         appScope.launch {
-            userRepository.observeUserProfile().collectLatest {
-                PoketchWatchFaceUpdater.requestAllUpdates(this@PoketchWearApp)
-            }
-        }
-        appScope.launch {
             val todayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-            calorieRepository.observeTotalCaloriesByDate(todayIso).collectLatest {
-                PoketchWatchFaceUpdater.requestAllUpdates(this@PoketchWearApp)
-            }
+            combine(
+                userRepository.observeUserProfile(),
+                calorieRepository.observeTotalCaloriesByDate(todayIso),
+                habitRepository.observeDailyWaterMl(todayIso)
+            ) { _, _, _ -> }
+                .debounce(WATCH_FACE_UPDATE_DEBOUNCE_MS)
+                .collectLatest {
+                    PoketchWatchFaceUpdater.requestAllUpdates(this@PoketchWearApp)
+                }
         }
-        appScope.launch {
-            val todayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-            habitRepository.observeDailyWaterMl(todayIso).collectLatest {
-                PoketchWatchFaceUpdater.requestAllUpdates(this@PoketchWearApp)
-            }
-        }
+    }
+
+    private companion object {
+        /** Coalesce bursts of DB writes into a single tile/complication refresh. */
+        const val WATCH_FACE_UPDATE_DEBOUNCE_MS = 1_000L
     }
 }

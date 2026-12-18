@@ -1781,7 +1781,7 @@ private fun BuddyPickerSheetContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(unlockedBuddies) { buddy ->
+            items(unlockedBuddies, key = { it.pokedexNumber }) { buddy ->
                 val isSelected = buddy.pokedexNumber == activeBuddy?.pokedexNumber
                 Surface(
                     modifier = Modifier

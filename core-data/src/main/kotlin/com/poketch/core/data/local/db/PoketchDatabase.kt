@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
         RecoveryQuestEntity::class
     ],
     version = 5,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class PoketchDatabase : RoomDatabase() {
 
@@ -150,6 +150,27 @@ abstract class PoketchDatabase : RoomDatabase() {
         const val DATABASE_NAME = "poketch.db"
 
         /**
+         * Migration from Database version 1 to version 2.
+         * Creates the `offline_weather_cache` table for hourly weather caching,
+         * preserving all existing user profiles, calorie logs, habits, and pokedex progress.
+         */
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `offline_weather_cache` (
+                        `hourIso` TEXT NOT NULL,
+                        `tempCelsius` INTEGER NOT NULL,
+                        `wmoCode` INTEGER NOT NULL,
+                        `fetchedAtMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`hourIso`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        /**
          * Migration from Database version 2 to version 3.
          * Creates the `saved_foods` table for offline barcode food scanning & 1-tap favorites,
          * preserving all existing user profiles, calorie logs, habits, and pokedex progress.
@@ -242,8 +263,9 @@ abstract class PoketchDatabase : RoomDatabase() {
                 PoketchDatabase::class.java,
                 DATABASE_NAME
             )
-            .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
-            .fallbackToDestructiveMigration()
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            // Never wipe data on a missing forward migration; only a downgrade may reset.
+            .fallbackToDestructiveMigrationOnDowngrade()
             .addCallback(object : Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     super.onCreate(db)

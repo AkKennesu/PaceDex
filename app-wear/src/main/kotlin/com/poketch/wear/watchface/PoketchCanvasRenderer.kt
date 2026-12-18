@@ -292,6 +292,19 @@ class PoketchCanvasRenderer(
         }
     }
 
+    // Reusable draw bounds and per-minute clock/date cache to keep the 1 Hz
+    // interactive draw loop from allocating on every frame.
+    private val dstRect450 = Rect(0, 0, 450, 450)
+    private val spriteDstRect = Rect(63, 169, 63 + 98, 169 + 98)
+    private val barRect = RectF()
+    private val ballRect = Rect()
+    private val heartRect = Rect(208, 321, 208 + 22, 321 + 20)
+
+    private var cachedClockKey: Long = Long.MIN_VALUE
+    private var cachedTimeText: String = ""
+    private var cachedAmPmText: String = ""
+    private var cachedDateText: String = ""
+
     override fun render(canvas: Canvas, bounds: Rect, zonedDateTime: ZonedDateTime) {
         val isAmbient = renderParameters.drawMode == DrawMode.AMBIENT
 
@@ -303,18 +316,22 @@ class PoketchCanvasRenderer(
         canvas.scale(scaleX, scaleY)
 
         val is24Hour = DateFormat.is24HourFormat(context)
-        val rawHour = zonedDateTime.hour
-        val minute = zonedDateTime.minute
-        val displayHour = if (is24Hour) rawHour else if (rawHour % 12 == 0) 12 else rawHour % 12
-        val timeText = String.format(Locale.US, "%d:%02d", displayHour, minute)
-        val amPmText = if (is24Hour) "" else if (rawHour >= 12) "PM" else "AM"
-
-        val dayOfWeek = zonedDateTime.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US).uppercase()
-        val month = zonedDateTime.month.getDisplayName(TextStyle.SHORT, Locale.US).uppercase()
-        val day = zonedDateTime.dayOfMonth
-        val dateText = "$dayOfWeek, $month $day"
-
-        val dstRect450 = Rect(0, 0, 450, 450)
+        val minuteKey = zonedDateTime.toLocalDate().toEpochDay() * 1440L +
+            zonedDateTime.hour * 60L + zonedDateTime.minute
+        val clockKey = minuteKey * 2 + if (is24Hour) 1L else 0L
+        if (clockKey != cachedClockKey) {
+            cachedClockKey = clockKey
+            val rawHour = zonedDateTime.hour
+            val displayHour = if (is24Hour) rawHour else if (rawHour % 12 == 0) 12 else rawHour % 12
+            cachedTimeText = String.format(Locale.US, "%d:%02d", displayHour, zonedDateTime.minute)
+            cachedAmPmText = if (is24Hour) "" else if (rawHour >= 12) "PM" else "AM"
+            val dayOfWeek = zonedDateTime.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US).uppercase()
+            val month = zonedDateTime.month.getDisplayName(TextStyle.SHORT, Locale.US).uppercase()
+            cachedDateText = "$dayOfWeek, $month ${zonedDateTime.dayOfMonth}"
+        }
+        val timeText = cachedTimeText
+        val amPmText = cachedAmPmText
+        val dateText = cachedDateText
 
         if (isAmbient) {
             // 1. Ambient Background
@@ -345,7 +362,8 @@ class PoketchCanvasRenderer(
             // 3. Top Clock Box: Battery Bar (Dynamic Green Fill)
             fillPaint.color = 0xFF58D878.toInt()
             val batteryWidth = (batteryPercent * 0.46f).coerceIn(3f, 46f)
-            canvas.drawRect(RectF(284f, 66f, 284f + batteryWidth, 74f), fillPaint)
+            barRect.set(284f, 66f, 284f + batteryWidth, 74f)
+            canvas.drawRect(barRect, fillPaint)
 
             // 4. Top Clock Box: Digital Clock & AM/PM
             canvas.drawText(timeText, 193f, 132f, whiteClockPaint)
@@ -355,8 +373,7 @@ class PoketchCanvasRenderer(
 
             // 5. Middle Left: Active Buddy Pokémon Sprite on Battle Grass Platform
             val spriteBitmap = activeBuddyBitmap ?: defaultPikachuBitmap
-            val spriteDst = Rect(63, 169, 63 + 98, 169 + 98)
-            canvas.drawBitmap(spriteBitmap, null, spriteDst, pixelArtPaint)
+            canvas.drawBitmap(spriteBitmap, null, spriteDstRect, pixelArtPaint)
 
             // 6. Middle Right: Calorie Bar (Green)
             val targetKcal = userProfile?.targetCalorieCeiling ?: 2000
@@ -365,7 +382,8 @@ class PoketchCanvasRenderer(
             } else 0f
             if (calWidth > 0f) {
                 fillPaint.color = 0xFF58D878.toInt()
-                canvas.drawRect(RectF(265f, 183f, 265f + calWidth, 191f), fillPaint)
+                barRect.set(265f, 183f, 265f + calWidth, 191f)
+                canvas.drawRect(barRect, fillPaint)
             }
 
             // 7. Middle Right: Step Bar (Yellow)
@@ -375,7 +393,8 @@ class PoketchCanvasRenderer(
             } else 0f
             if (stepWidth > 0f) {
                 fillPaint.color = 0xFFF8D030.toInt()
-                canvas.drawRect(RectF(265f, 206f, 265f + stepWidth, 214f), fillPaint)
+                barRect.set(265f, 206f, 265f + stepWidth, 214f)
+                canvas.drawRect(barRect, fillPaint)
             }
 
             // 8. Middle Right: Numeric Steps Text
@@ -388,17 +407,22 @@ class PoketchCanvasRenderer(
             } else 0f
             if (waterWidth > 0f) {
                 fillPaint.color = 0xFF3898F8.toInt()
-                canvas.drawRect(RectF(258f, 260f, 258f + waterWidth, 268f), fillPaint)
+                barRect.set(258f, 260f, 258f + waterWidth, 268f)
+                canvas.drawRect(barRect, fillPaint)
             }
 
             // 10. Bottom Box: 4 Pokéballs
-            canvas.drawBitmap(ballActiveBitmap, null, Rect(112, 322, 112 + 18, 322 + 18), bitmapDrawPaint)
-            canvas.drawBitmap(ballActiveBitmap, null, Rect(134, 322, 134 + 18, 322 + 18), bitmapDrawPaint)
-            canvas.drawBitmap(ballActiveBitmap, null, Rect(155, 322, 155 + 18, 322 + 18), bitmapDrawPaint)
-            canvas.drawBitmap(ballEmptyBitmap, null, Rect(176, 322, 176 + 18, 322 + 18), bitmapDrawPaint)
+            ballRect.set(112, 322, 112 + 18, 322 + 18)
+            canvas.drawBitmap(ballActiveBitmap, null, ballRect, bitmapDrawPaint)
+            ballRect.set(134, 322, 134 + 18, 322 + 18)
+            canvas.drawBitmap(ballActiveBitmap, null, ballRect, bitmapDrawPaint)
+            ballRect.set(155, 322, 155 + 18, 322 + 18)
+            canvas.drawBitmap(ballActiveBitmap, null, ballRect, bitmapDrawPaint)
+            ballRect.set(176, 322, 176 + 18, 322 + 18)
+            canvas.drawBitmap(ballEmptyBitmap, null, ballRect, bitmapDrawPaint)
 
             // 11. Bottom Box: Heart Icon + Heart Rate (BPM)
-            canvas.drawBitmap(heartBitmap, null, Rect(208, 321, 208 + 22, 321 + 20), bitmapDrawPaint)
+            canvas.drawBitmap(heartBitmap, null, heartRect, bitmapDrawPaint)
             val hrText = "${if (heartRateBpm > 0) heartRateBpm else 72} BPM"
             canvas.drawText(hrText, 236f, 338f, lcdDarkStartTextPaint)
 

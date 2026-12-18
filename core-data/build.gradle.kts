@@ -25,6 +25,11 @@ android {
     }
 }
 
+ksp {
+    // Export Room schemas so future migrations can be validated with MigrationTestHelper.
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     implementation(project(":core-domain"))
 
